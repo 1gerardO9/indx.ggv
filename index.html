@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control de actividades</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{font:15px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;padding:20px;background:#e9edf0;color:#17232b}
+h1{font-size:1.4rem;margin:0}header{display:flex;justify-content:space-between;align-items:center}
+input,select,button{font:inherit;padding:6px 8px;border:1px solid #8a9aa5;border-radius:3px;max-width:100%}
+button{background:#1d4e6b;color:#fff;cursor:pointer}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:760px;background:#fff}
+th,td{border:1px solid #b8c3ca;padding:7px 9px;text-align:left;vertical-align:top}th{background:#d5dde2}
+tr.amarillo{background:#ffe566}tr.rojo{background:#c62828;color:#fff}tr.negro{background:#000;color:#fff}
+tr.verde{background:#bfe8b8}tr.verde_retraso{background:#3f6b35;color:#fff}
+tr.captura{background:#f4f8fa}.captura input,.captura select{width:100%;box-sizing:border-box}
+td.det{background:#f4f8fa;color:#17232b}.fila{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;align-items:center}
+[hidden]{display:none!important}#msg{color:#a10000;min-height:1.5em}
+</style></head><body>
+<header><h1>Control de actividades</h1><button id="salir" hidden>Salir</button></header>
+<p id="msg" role="alert"></p>
+<form id="login" class="fila">
+  <input name="u" placeholder="Identificador" required autocomplete="username">
+  <input name="p" type="password" inputmode="numeric" placeholder="PIN" required autocomplete="current-password">
+  <button>Entrar</button>
+</form>
+<main id="app" hidden>
+  <p id="aviso"></p>
+  <details id="admin"><summary>Usuarios y equipos</summary>
+    <form id="fUsuario" class="fila"><input name="identificador" placeholder="Identificador" required>@indux.ggv
+      <input name="nombre" placeholder="Nombre" required><input name="pin" type="password" inputmode="numeric" minlength="6" placeholder="PIN" required><button>Crear usuario</button></form>
+    <form id="fEquipo" class="fila"><input name="nombre" placeholder="Nombre del equipo" required><button>Crear equipo</button></form>
+    <form id="fMiembro" class="fila"><select name="equipo_id" required></select><select name="perfil_id" required></select><button>Agregar al equipo</button></form>
+  </details>
+  <div class="scroll"><table>
+    <thead><tr><th>Folio</th><th>Actividad</th><th>Turno</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th></tr></thead>
+    <tbody id="captura">
+      <tr class="captura"><td>Nueva</td><td><input id="titulo" aria-label="Actividad" placeholder="Actividad"></td>
+        <td><select id="equipo" aria-label="Equipo"></select></td><td><select id="resp" aria-label="Responsable"></select></td>
+        <td><input id="limite" type="date" aria-label="Fecha límite global">Global<input id="limiteE" type="date" aria-label="Fecha de la etapa">Etapa 1</td>
+        <td><button id="masEtapa" type="button">Otra etapa</button> <button id="guardar" type="button">Guardar</button></td></tr>
+    </tbody>
+    <tbody id="filas"></tbody>
+  </table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient('https://hhsowtditetnnrchsqiz.supabase.co', 'sb_publishable_OXnF2k2OVrAzKLRLYqVXxQ_nF4dgG19');
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const estados = {blanco:'A tiempo',amarillo:'Se acerca',rojo:'Por vencer',negro:'Vencida',verde:'Completada',verde_retraso:'Completada con retraso'};
+let admin = false, equipos = [], perfiles = [], miembros = [], abierta = null;
+
+const ok = r => { if (r.error) { $('msg').textContent = r.error.message; throw r.error; } return r.data; };
+const opciones = (lista, texto) => `<option value="">${texto}</option>` +
+  lista.map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
+const nombre = (lista, id) => esc(lista.find(x => x.id === id)?.nombre ?? '');
+function ligar(selEquipo, selResp) {
+  selEquipo.innerHTML = opciones(equipos, 'Equipo');
+  selEquipo.onchange = () => {
+    const ids = miembros.filter(m => m.equipo_id == selEquipo.value).map(m => m.perfil_id);
+    selResp.innerHTML = opciones(perfiles.filter(p => ids.includes(p.id)), 'Responsable');
+  };
+  selEquipo.onchange();
+}
+
+async function cargar() {
+  const { data: { session } } = await db.auth.getSession();
+  $('login').hidden = !!session; $('app').hidden = $('salir').hidden = !session;
+  if (!session) return;
+  const [p, e, m, a, t] = (await Promise.all([
+    db.from('perfiles').select().eq('activo', true), db.from('equipos').select().eq('activo', true),
+    db.from('equipo_miembros').select().eq('activo', true),
+    db.from('v_actividades').select().eq('activo', true).order('fecha_limite'),
+    db.from('v_etapas').select().eq('activo', true).order('orden')])).map(ok);
+  perfiles = p; equipos = e; miembros = m;
+  const yo = p.find(x => x.id === session.user.id);
+  admin = yo?.rol === 'admin';
+  $('admin').hidden = $('captura').hidden = !admin;
+  ligar($('equipo'), $('resp'));
+  document.querySelectorAll('.extra').forEach(x => x.remove());
+  const f = $('fMiembro');
+  f.equipo_id.innerHTML = opciones(e, 'Equipo'); f.perfil_id.innerHTML = opciones(p, 'Persona');
+  const n = c => a.filter(x => x.color === c).length;
+  $('aviso').textContent = `Vencidas: ${n('negro')}. Por vencer: ${n('rojo')}. Se acercan: ${n('amarillo')}.`;
+  $('filas').innerHTML = a.map(x => {
+    const mias = t.filter(s => s.actividad_id === x.id);
+    const detalle = mias.map(s => {
+      const turno = s.activada_en && !s.liberada_en;
+      const puede = turno && (admin || miembros.some(q => q.equipo_id === s.equipo_id && q.perfil_id === yo.id));
+      return `<div class="fila"><b>${s.id}</b> ${nombre(equipos, s.equipo_id)}, ${nombre(perfiles, s.responsable_id)}, vence ${s.fecha_limite}:
+        ${s.liberada_en ? 'liberada' : turno ? 'en turno' : 'en espera'}
+        ${admin ? `<label><input type="checkbox" data-carta="${s.id}" ${s.carta_recibida ? 'checked' : ''}> Carta recibida</label>` : ''}
+        ${puede ? `<button data-liberar="${s.id}">Liberar</button>` : ''}</div>`;
+    }).join('');
+    return `<tr class="${x.color}"><td><button data-ver="${x.id}" aria-label="Ver etapas">${x.id}</button></td><td>${esc(x.titulo)}</td>
+      <td>${nombre(equipos, x.equipo_actual)}</td><td>${nombre(perfiles, x.responsable_actual)}</td>
+      <td>${x.fecha_limite}</td><td>${estados[x.color] ?? ''}</td></tr>
+      <tr ${abierta === x.id ? '' : 'hidden'} id="d-${x.id}"><td class="det" colspan="6">${detalle}</td></tr>`;
+  }).join('') || '<tr><td colspan="6">No hay actividades registradas.</td></tr>';
+}
+
+$('masEtapa').onclick = () => {
+  const tr = document.createElement('tr'); tr.className = 'captura extra';
+  tr.innerHTML = `<td></td><td>Siguiente etapa</td><td><select aria-label="Equipo"></select></td><td><select aria-label="Responsable"></select></td>
+    <td><input type="date" aria-label="Fecha de la etapa"></td><td><button type="button">Quitar</button></td>`;
+  $('captura').append(tr);
+  ligar(...tr.querySelectorAll('select'));
+  tr.querySelector('button').onclick = () => tr.remove();
+};
+
+$('guardar').onclick = async () => {
+  $('msg').textContent = '';
+  const etapas = [[$('equipo'), $('resp'), $('limiteE')],
+    ...[...document.querySelectorAll('.extra')].map(tr => [...tr.querySelectorAll('select,input')])]
+    .map(([q, r, d], i) => ({ orden: i + 1, equipo_id: q.value, responsable_id: r.value || null, fecha_limite: d.value }));
+  const titulo = $('titulo').value.trim(), limite = $('limite').value;
+  if (!titulo || !limite || etapas.some(s => !s.equipo_id || !s.fecha_limite || s.fecha_limite > limite))
+    return $('msg').textContent = 'Completa actividad, equipos y fechas. Ninguna etapa puede pasar de la fecha global.';
+  $('guardar').disabled = true;
+  let act;
+  try {
+    act = ok(await db.from('actividades').insert({ titulo, fecha_limite: limite }).select('id').single());
+    for (const s of etapas) ok(await db.from('etapas').insert({ ...s, actividad_id: act.id }));
+    $('titulo').value = $('limite').value = $('limiteE').value = '';
+  } catch {
+    if (act) await db.from('actividades').update({ activo: false }).eq('id', act.id);
+  }
+  $('guardar').disabled = false;
+  cargar();
+};
+
+$('filas').onclick = async ev => {
+  const { ver, liberar } = ev.target.dataset;
+  if (ver) { const d = $('d-' + ver); d.hidden = !d.hidden; abierta = d.hidden ? null : ver; }
+  if (liberar && ev.target.textContent === 'Liberar') return ev.target.textContent = 'Confirmar liberación';
+  if (liberar) { ev.target.disabled = true; ok(await db.rpc('liberar_etapa', { p_etapa: liberar })); cargar(); }
+};
+$('filas').onchange = async ev => {
+  const id = ev.target.dataset.carta;
+  if (id) ok(await db.from('etapas').update({ carta_recibida: ev.target.checked }).eq('id', id));
+};
+
+function enviar(id, accion) {
+  $(id).onsubmit = async ev => {
+    ev.preventDefault(); $('msg').textContent = '';
+    const form = ev.target;
+    ok(await accion(Object.fromEntries(new FormData(form))));
+    form.reset(); cargar();
+  };
+}
+enviar('login', d => db.auth.signInWithPassword({ email: d.u.trim().toLowerCase() + '@indux.ggv', password: d.p }));
+enviar('fUsuario', async d => {
+  const r = await db.functions.invoke('crear-usuario', { body: { ...d, identificador: d.identificador.trim().toLowerCase() } });
+  if (r.error?.context) r.error.message = (await r.error.context.json()).error ?? r.error.message;
+  return r;
+});
+enviar('fEquipo', d => db.from('equipos').insert(d));
+enviar('fMiembro', d => db.from('equipo_miembros').insert(d));
+$('salir').onclick = async () => { await db.auth.signOut(); location.reload(); };
+cargar();
+setInterval(() => { if (!document.activeElement.matches('input,select') && !$('titulo').value) cargar(); }, 300000);
+</script></body></html>
