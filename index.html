@@ -14,6 +14,11 @@ tr.verde{background:#bfe8b8}tr.verde_retraso{background:#3f6b35;color:#fff}
 tr.captura{background:#f4f8fa}.captura input,.captura select{width:100%;box-sizing:border-box}
 td.det{background:#f4f8fa;color:#17232b}.fila{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;align-items:center}
 [hidden]{display:none!important}#msg{color:#a10000;min-height:1.5em}
+nav{display:flex;gap:2px;border-bottom:2px solid #1d4e6b;overflow-x:auto}
+nav button{background:#cbd5db;color:#17232b;border-radius:10px 10px 0 0;border-bottom:0;padding:8px 18px}
+nav button[aria-selected=true]{background:#1d4e6b;color:#fff}
+[data-panel]{padding-top:12px}.act label{display:block;white-space:nowrap}
+td input:not([type=checkbox]){box-sizing:border-box}.sub{margin:8px 0 8px 16px;border-left:3px solid #1d4e6b;padding-left:10px}.chip{padding:2px 8px;border-radius:3px;border:1px solid #8a9aa5}.amarillo{background:#ffe566;color:#000}.rojo{background:#c62828;color:#fff}.negro{background:#000;color:#fff}.blanco{background:#fff;color:#000}.verde{background:#bfe8b8;color:#000}.verde_retraso{background:#3f6b35;color:#fff}
 </style></head><body>
 <header><h1>Control de actividades</h1><button id="salir" hidden>Salir</button></header>
 <p id="msg" role="alert"></p>
@@ -23,120 +28,184 @@ td.det{background:#f4f8fa;color:#17232b}.fila{display:flex;flex-wrap:wrap;gap:8p
   <button>Entrar</button>
 </form>
 <main id="app" hidden>
-  <p id="aviso"></p>
-  <details id="admin"><summary>Usuarios y equipos</summary>
-    <form id="fUsuario" class="fila"><input name="identificador" placeholder="Identificador" required>@indux.ggv
-      <input name="nombre" placeholder="Nombre" required><input name="pin" type="password" inputmode="numeric" minlength="6" placeholder="PIN" required><button>Crear usuario</button></form>
-    <form id="fEquipo" class="fila"><input name="nombre" placeholder="Nombre del equipo" required><button>Crear equipo</button></form>
-    <form id="fMiembro" class="fila"><select name="equipo_id" required></select><select name="perfil_id" required></select><button>Agregar al equipo</button></form>
-  </details>
+<nav id="tabs">
+  <button data-tab="proyectos" aria-selected="true">Proyectos</button><button data-tab="usuarios">Usuarios</button>
+  <button data-tab="equipos">Equipos</button><button data-tab="asignaciones">Asignaciones</button><button data-tab="cambios">Cambios</button>
+</nav>
+<section data-panel="proyectos"><p id="aviso"></p>
   <div class="scroll"><table>
-    <thead><tr><th>Folio</th><th>Actividad</th><th>Turno</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th></tr></thead>
-    <tbody id="captura">
-      <tr class="captura"><td>Nueva</td><td><input id="titulo" aria-label="Actividad" placeholder="Actividad"></td>
-        <td><select id="equipo" aria-label="Equipo"></select></td><td><select id="resp" aria-label="Responsable"></select></td>
-        <td><input id="limite" type="date" aria-label="Fecha límite global">Global<input id="limiteE" type="date" aria-label="Fecha de la etapa">Etapa 1</td>
-        <td><button id="masEtapa" type="button">Otra etapa</button> <button id="guardar" type="button">Guardar</button></td></tr>
-    </tbody>
+    <thead><tr><th>Folio</th><th>Proyecto</th><th>Etapa en turno</th><th>Creado</th><th>Fecha límite</th><th>Estado</th></tr></thead>
+    <tbody id="captura"><tr class="captura"><td>Nuevo</td><td><input id="titulo" aria-label="Proyecto" placeholder="Nombre del proyecto"></td>
+      <td><label><input type="checkbox" id="apqp" checked> 5 fases APQP</label><select id="equipoApqp" aria-label="Equipo de las fases"></select></td><td>Hoy</td>
+      <td><input id="limite" type="date" aria-label="Fecha límite global"></td><td><button id="guardar" type="button">Guardar</button></td></tr></tbody>
     <tbody id="filas"></tbody>
   </table></div>
+</section>
+<section data-panel="usuarios" hidden>
+  <form id="fUsuario" class="fila"><input name="identificador" placeholder="Identificador" required>@indux.ggv
+    <input name="nombre" placeholder="Nombre" required><input name="pin" type="password" inputmode="numeric" minlength="6" placeholder="PIN" required><button>Crear usuario</button></form>
+  <ul id="lUsuarios"></ul>
+</section>
+<section data-panel="equipos" hidden>
+  <form id="fEquipo" class="fila"><input name="nombre" placeholder="Nombre del equipo" required><button>Crear equipo</button></form>
+  <ul id="lEquipos"></ul>
+</section>
+<section data-panel="asignaciones" hidden>
+  <form id="fMiembro" class="fila"><select name="equipo_id" required></select><select name="perfil_id" required></select><button>Agregar al equipo</button></form>
+  <ul id="lMiembros"></ul>
+</section>
+<section data-panel="cambios" hidden>
+  <div class="scroll"><table><thead><tr><th>Fecha</th><th>Quién</th><th>Dónde</th><th>Cambio</th></tr></thead><tbody id="log"></tbody></table></div>
+</section>
 </main>
+<script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-const db = supabase.createClient('https://hhsowtditetnnrchsqiz.supabase.co', 'sb_publishable_OXnF2k2OVrAzKLRLYqVXxQ_nF4dgG19');
+const db = supabase.createClient(CONFIG.url, CONFIG.key);
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const estados = {blanco:'A tiempo',amarillo:'Se acerca',rojo:'Por vencer',negro:'Vencida',verde:'Completada',verde_retraso:'Completada con retraso'};
-let admin = false, equipos = [], perfiles = [], miembros = [], abierta = null;
+const fases = ['Planeación y definición del programa','Diseño y desarrollo del producto','Diseño y desarrollo del proceso','Validación del producto y del proceso','Retroalimentación, evaluación y acciones correctivas'];
+let admin = false, yo, perfiles = [], equipos = [], miembros = [], proyectos = [], etapas = [], tareas = [], encargados = [];
+const abiertos = new Set();
 
 const ok = r => { if (r.error) { $('msg').textContent = r.error.message; throw r.error; } return r.data; };
-const opciones = (lista, texto) => `<option value="">${texto}</option>` +
-  lista.map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
-const nombre = (lista, id) => esc(lista.find(x => x.id === id)?.nombre ?? '');
-function ligar(selEquipo, selResp) {
-  selEquipo.innerHTML = opciones(equipos, 'Equipo');
-  selEquipo.onchange = () => {
-    const ids = miembros.filter(m => m.equipo_id == selEquipo.value).map(m => m.perfil_id);
-    selResp.innerHTML = opciones(perfiles.filter(p => ids.includes(p.id)), 'Responsable');
-  };
-  selEquipo.onchange();
+const persona = id => perfiles.find(p => p.id === id)?.nombre;
+const equipo = id => equipos.find(e => e.id === id)?.nombre;
+const opciones = (lista, texto, sel) => `<option value="">${texto}</option>` +
+  lista.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
+const chip = c => `<span class="chip ${c}">${estados[c] ?? ''}</span>`;
+const campo = (t, id, f, v, tipo = 'text') => admin
+  ? `<input type="${tipo}" value="${esc(v)}" data-t="${t}" data-id="${id}" data-f="${f}" aria-label="${f}">` : esc(v);
+const baja = (t, id, texto = 'Baja') => admin ? `<button data-baja="${t}" data-id="${id}">${texto}</button>` : '';
+const alta = (padre, id, extra, texto) => admin ? `<div class="fila" data-alta="${id}">
+  <input class="n" placeholder="Nombre" aria-label="Nombre">${extra}<input class="f" type="date" aria-label="Fecha límite">
+  <button data-nuevo="${padre}" data-id="${id}">${texto}</button></div>` : '';
+
+function vistaTarea(t, turno) {
+  const ids = encargados.filter(x => x.tarea_id === t.id).map(x => x.perfil_id);
+  const puede = turno && (admin || ids.includes(yo.id));
+  const quienes = esc(ids.map(persona).filter(Boolean).join(', ')) || 'Sin encargados';
+  return `<div class="fila sub"><input type="checkbox" data-hecha="${t.id}" ${t.completada_en ? 'checked' : ''} ${puede ? '' : 'disabled'} aria-label="Completada">
+    <b>${t.id}</b> ${campo('tareas', t.id, 'nombre', t.nombre)} ${campo('tareas', t.id, 'fecha_limite', t.fecha_limite, 'date')} ${chip(t.color)}
+    ${admin ? `<details><summary>${quienes}</summary>${perfiles.map(p => `<label class="fila"><input type="checkbox" data-enc="${t.id}" value="${p.id}" ${ids.includes(p.id) ? 'checked' : ''}> ${esc(p.nombre)}</label>`).join('')}</details>` : quienes}
+    ${baja('tareas', t.id)}</div>`;
+}
+function vistaEtapa(s) {
+  const turno = s.activada_en && !s.liberada_en;
+  const puede = turno && (admin || miembros.some(m => m.equipo_id === s.equipo_id && m.perfil_id === yo.id));
+  const eq = admin ? `<select data-t="etapas" data-id="${s.id}" data-f="equipo_id" aria-label="Equipo">${opciones(equipos, 'Equipo', s.equipo_id)}</select>` : esc(equipo(s.equipo_id));
+  return `<div class="sub"><div class="fila"><b>${s.id}</b> ${campo('etapas', s.id, 'nombre', s.nombre)} ${eq}
+    ${campo('etapas', s.id, 'fecha_limite', s.fecha_limite, 'date')} ${chip(s.color)} ${s.liberada_en ? 'Liberada' : turno ? 'En turno' : 'En espera'}
+    ${puede ? `<button data-liberar="${s.id}">Liberar etapa</button>` : ''} ${baja('etapas', s.id)}</div>
+    ${tareas.filter(t => t.etapa_id === s.id).map(t => vistaTarea(t, turno)).join('')}
+    ${alta('tareas', s.id, '', 'Agregar actividad')}</div>`;
+}
+function pintar() {
+  $('filas').innerHTML = proyectos.map(p => `<tr class="${p.color}"><td><button data-ver="${p.id}">${p.id}</button></td>
+    <td>${campo('actividades', p.id, 'titulo', p.titulo)}</td><td>${esc(etapas.find(s => s.id === p.etapa_actual)?.nombre)}</td>
+    <td>${new Date(p.creado_en).toLocaleDateString('es-MX')}</td><td>${campo('actividades', p.id, 'fecha_limite', p.fecha_limite, 'date')}</td>
+    <td>${estados[p.color] ?? ''} ${baja('actividades', p.id)}</td></tr>
+    <tr ${abiertos.has(p.id) ? '' : 'hidden'}><td class="det" colspan="6">${etapas.filter(s => s.actividad_id === p.id).map(vistaEtapa).join('')}
+    ${alta('etapas', p.id, `<select class="e" aria-label="Equipo">${opciones(equipos, 'Equipo')}</select>`, 'Agregar etapa')}</td></tr>`).join('')
+    || '<tr><td colspan="6">No hay proyectos registrados.</td></tr>';
 }
 
 async function cargar() {
   const { data: { session } } = await db.auth.getSession();
   $('login').hidden = !!session; $('app').hidden = $('salir').hidden = !session;
   if (!session) return;
-  const [p, e, m, a, t] = (await Promise.all([
-    db.from('perfiles').select().eq('activo', true), db.from('equipos').select().eq('activo', true),
-    db.from('equipo_miembros').select().eq('activo', true),
-    db.from('v_actividades').select().eq('activo', true).order('fecha_limite'),
-    db.from('v_etapas').select().eq('activo', true).order('orden')])).map(ok);
-  perfiles = p; equipos = e; miembros = m;
-  const yo = p.find(x => x.id === session.user.id);
+  const q = (t, orden) => { const c = db.from(t).select().eq('activo', true); return orden ? c.order(orden) : c; };
+  [perfiles, equipos, miembros, proyectos, etapas, tareas, encargados] = (await Promise.all([
+    q('perfiles'), q('equipos'), q('equipo_miembros'), q('v_actividades', 'fecha_limite'),
+    q('v_etapas', 'orden'), q('v_tareas', 'numero'), q('tarea_encargados')])).map(ok);
+  yo = perfiles.find(x => x.id === session.user.id);
   admin = yo?.rol === 'admin';
-  $('admin').hidden = $('captura').hidden = !admin;
-  ligar($('equipo'), $('resp'));
-  document.querySelectorAll('.extra').forEach(x => x.remove());
+  $('tabs').hidden = $('captura').hidden = !admin;
+  $('equipoApqp').innerHTML = opciones(equipos, 'Equipo');
   const f = $('fMiembro');
-  f.equipo_id.innerHTML = opciones(e, 'Equipo'); f.perfil_id.innerHTML = opciones(p, 'Persona');
-  const n = c => a.filter(x => x.color === c).length;
-  $('aviso').textContent = `Vencidas: ${n('negro')}. Por vencer: ${n('rojo')}. Se acercan: ${n('amarillo')}.`;
-  $('filas').innerHTML = a.map(x => {
-    const mias = t.filter(s => s.actividad_id === x.id);
-    const detalle = mias.map(s => {
-      const turno = s.activada_en && !s.liberada_en;
-      const puede = turno && (admin || miembros.some(q => q.equipo_id === s.equipo_id && q.perfil_id === yo.id));
-      return `<div class="fila"><b>${s.id}</b> ${nombre(equipos, s.equipo_id)}, ${nombre(perfiles, s.responsable_id)}, vence ${s.fecha_limite}:
-        ${s.liberada_en ? 'liberada' : turno ? 'en turno' : 'en espera'}
-        ${admin ? `<label><input type="checkbox" data-carta="${s.id}" ${s.carta_recibida ? 'checked' : ''}> Carta recibida</label>` : ''}
-        ${puede ? `<button data-liberar="${s.id}">Liberar</button>` : ''}</div>`;
-    }).join('');
-    return `<tr class="${x.color}"><td><button data-ver="${x.id}" aria-label="Ver etapas">${x.id}</button></td><td>${esc(x.titulo)}</td>
-      <td>${nombre(equipos, x.equipo_actual)}</td><td>${nombre(perfiles, x.responsable_actual)}</td>
-      <td>${x.fecha_limite}</td><td>${estados[x.color] ?? ''}</td></tr>
-      <tr ${abierta === x.id ? '' : 'hidden'} id="d-${x.id}"><td class="det" colspan="6">${detalle}</td></tr>`;
-  }).join('') || '<tr><td colspan="6">No hay actividades registradas.</td></tr>';
+  f.equipo_id.innerHTML = opciones(equipos, 'Equipo'); f.perfil_id.innerHTML = opciones(perfiles, 'Persona');
+  const lista = (id, x, fn) => $(id).innerHTML = x.map(fn).join('');
+  lista('lUsuarios', perfiles, p => `<li class="fila">${esc(p.identificador)}: ${campo('perfiles', p.id, 'nombre', p.nombre)} (${p.rol}) ${p.id === yo.id ? '' : baja('perfiles', p.id)}</li>`);
+  lista('lEquipos', equipos, e => `<li class="fila">${campo('equipos', e.id, 'nombre', e.nombre)} ${baja('equipos', e.id)}</li>`);
+  lista('lMiembros', miembros, m => `<li class="fila">${esc(equipo(m.equipo_id))}: ${esc(persona(m.perfil_id))} <button data-quitar="${m.equipo_id}|${m.perfil_id}">Quitar</button></li>`);
+  const n = c => [...proyectos, ...tareas].filter(x => x.color === c).length;
+  $('aviso').textContent = `Proyectos y actividades vencidos: ${n('negro')}. Por vencer: ${n('rojo')}. Se acercan: ${n('amarillo')}.`;
+  pintar();
+}
+// Ejecuta un cambio y vuelve a leer, haya funcionado o no
+async function hacer(fn) { $('msg').textContent = ''; try { await fn(); } catch (e) { console.error(e); } await cargar(); }
+// Alta o reactivación en tablas de relación
+async function ligar(tabla, fila) {
+  const r = await db.from(tabla).insert(fila);
+  if (r.error?.code !== '23505') return ok(r);
+  ok(await db.from(tabla).update({ activo: true }).match(fila));
 }
 
-$('masEtapa').onclick = () => {
-  const tr = document.createElement('tr'); tr.className = 'captura extra';
-  tr.innerHTML = `<td></td><td>Siguiente etapa</td><td><select aria-label="Equipo"></select></td><td><select aria-label="Responsable"></select></td>
-    <td><input type="date" aria-label="Fecha de la etapa"></td><td><button type="button">Quitar</button></td>`;
-  $('captura').append(tr);
-  ligar(...tr.querySelectorAll('select'));
-  tr.querySelector('button').onclick = () => tr.remove();
-};
+$('guardar').onclick = () => hacer(async () => {
+  const titulo = $('titulo').value.trim(), fecha_limite = $('limite').value, eq = $('equipoApqp').value;
+  if (!titulo || !fecha_limite || ($('apqp').checked && !eq)) { $('msg').textContent = 'Escribe nombre y fecha; para las fases APQP elige un equipo.'; return; }
+  const p = ok(await db.from('actividades').insert({ titulo, fecha_limite }).select('id').single());
+  if ($('apqp').checked) for (const [i, nombre] of fases.entries())
+    ok(await db.from('etapas').insert({ actividad_id: p.id, orden: i + 1, nombre, equipo_id: eq, fecha_limite }));
+  abiertos.add(p.id); $('titulo').value = $('limite').value = '';
+});
 
-$('guardar').onclick = async () => {
-  $('msg').textContent = '';
-  const etapas = [[$('equipo'), $('resp'), $('limiteE')],
-    ...[...document.querySelectorAll('.extra')].map(tr => [...tr.querySelectorAll('select,input')])]
-    .map(([q, r, d], i) => ({ orden: i + 1, equipo_id: q.value, responsable_id: r.value || null, fecha_limite: d.value }));
-  const titulo = $('titulo').value.trim(), limite = $('limite').value;
-  if (!titulo || !limite || etapas.some(s => !s.equipo_id || !s.fecha_limite || s.fecha_limite > limite))
-    return $('msg').textContent = 'Completa actividad, equipos y fechas. Ninguna etapa puede pasar de la fecha global.';
-  $('guardar').disabled = true;
-  let act;
-  try {
-    act = ok(await db.from('actividades').insert({ titulo, fecha_limite: limite }).select('id').single());
-    for (const s of etapas) ok(await db.from('etapas').insert({ ...s, actividad_id: act.id }));
-    $('titulo').value = $('limite').value = $('limiteE').value = '';
-  } catch {
-    if (act) await db.from('actividades').update({ activo: false }).eq('id', act.id);
+$('app').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const { ver, liberar, nuevo, id, quitar } = b.dataset;
+  if (ver) { abiertos.has(ver) ? abiertos.delete(ver) : abiertos.add(ver); return pintar(); }
+  // baja y liberación piden un segundo clic
+  if ((liberar || b.dataset.baja || quitar) && !b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = 'Confirmar'; return; }
+  if (liberar) hacer(async () => ok(await db.rpc('liberar_etapa', { p_etapa: liberar })));
+  if (b.dataset.baja) hacer(async () => ok(await db.from(b.dataset.baja).update({ activo: false }).eq('id', id)));
+  if (quitar) { const [equipo_id, perfil_id] = quitar.split('|');
+    hacer(async () => ok(await db.from('equipo_miembros').update({ activo: false }).match({ equipo_id, perfil_id }))); }
+  if (nuevo) {
+    const fila = b.parentElement, nombre = fila.querySelector('.n').value.trim(), fecha_limite = fila.querySelector('.f').value;
+    const equipo_id = fila.querySelector('.e')?.value;
+    if (!nombre || !fecha_limite || equipo_id === '') return $('msg').textContent = 'Completa los campos.';
+    const orden = Math.max(0, ...etapas.filter(s => s.actividad_id === id).map(s => s.orden)) + 1;
+    hacer(async () => ok(await db.from(nuevo).insert(nuevo === 'etapas'
+      ? { actividad_id: id, orden, nombre, equipo_id, fecha_limite } : { etapa_id: id, nombre, fecha_limite })));
   }
-  $('guardar').disabled = false;
-  cargar();
-};
-
-$('filas').onclick = async ev => {
-  const { ver, liberar } = ev.target.dataset;
-  if (ver) { const d = $('d-' + ver); d.hidden = !d.hidden; abierta = d.hidden ? null : ver; }
-  if (liberar && ev.target.textContent === 'Liberar') return ev.target.textContent = 'Confirmar liberación';
-  if (liberar) { ev.target.disabled = true; ok(await db.rpc('liberar_etapa', { p_etapa: liberar })); cargar(); }
-};
-$('filas').onchange = async ev => {
-  const id = ev.target.dataset.carta;
-  if (id) ok(await db.from('etapas').update({ carta_recibida: ev.target.checked }).eq('id', id));
+});
+$('app').addEventListener('change', ev => {
+  const el = ev.target, { t, id, f, hecha, enc } = el.dataset;
+  if (t) hacer(async () => ok(await db.from(t).update({ [f]: el.value }).eq('id', id)));
+  if (hecha) hacer(async () => ok(await db.rpc('completar_tarea', { p_tarea: hecha, p_hecha: el.checked })));
+  if (enc) hacer(async () => el.checked ? ligar('tarea_encargados', { tarea_id: enc, perfil_id: el.value })
+    : ok(await db.from('tarea_encargados').update({ activo: false }).match({ tarea_id: enc, perfil_id: el.value })));
+});
+const tablas = {perfiles:'Usuario', equipos:'Equipo', equipo_miembros:'Asignación', actividades:'Proyecto', etapas:'Etapa', tareas:'Actividad', tarea_encargados:'Encargado', enlaces:'Enlace'};
+const omitir = ['creado_en','creado_por','editado_en','editado_por'];
+function valor(campo, v) {
+  if (v === null) return 'vacío';
+  if (campo === 'perfil_id' || campo === 'liberada_por' || campo === 'responsable_id') return persona(v) ?? v;
+  if (campo === 'equipo_id') return equipos.find(e => e.id === v)?.nombre ?? v;
+  if (typeof v === 'boolean') return v ? 'sí' : 'no';
+  return campo.endsWith('_en') ? new Date(v).toLocaleString('es-MX') : v;
+}
+function filaLog(b) {
+  const d = b.despues;
+  const donde = [d.id && b.tabla !== 'perfiles' && b.tabla !== 'equipos' ? d.id : '', d.etapa_id, d.tarea_id, d.nombre, d.titulo,
+    d.equipo_id && valor('equipo_id', d.equipo_id), d.perfil_id && valor('perfil_id', d.perfil_id)].filter(Boolean).join(' · ');
+  const cambio = b.accion === 'INSERT' ? 'Alta' : Object.keys(d)
+    .filter(k => !omitir.includes(k) && JSON.stringify(d[k]) !== JSON.stringify(b.antes[k]))
+    .map(k => `${k}: ${valor(k, b.antes[k])} → ${valor(k, d[k])}`).join('; ');
+  return `<tr><td>${new Date(b.fecha).toLocaleString('es-MX')}</td><td>${esc(persona(b.usuario) ?? 'Supabase / sistema')}</td>
+    <td>${tablas[b.tabla]}: ${esc(donde)}</td><td>${esc(cambio)}</td></tr>`;
+}
+async function cargarLog() {
+  $('log').innerHTML = ok(await db.from('bitacora').select().order('id', { ascending: false }).limit(200))
+    .map(filaLog).join('') || '<tr><td colspan="4">Sin cambios registrados.</td></tr>';
+}
+$('tabs').onclick = ev => {
+  const tab = ev.target.dataset.tab;
+  if (!tab) return;
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  document.querySelectorAll('[data-panel]').forEach(x => x.hidden = x.dataset.panel !== tab);
+  if (tab === 'cambios') cargarLog();
 };
 
 function enviar(id, accion) {
@@ -154,8 +223,7 @@ enviar('fUsuario', async d => {
   return r;
 });
 enviar('fEquipo', d => db.from('equipos').insert(d));
-enviar('fMiembro', d => db.from('equipo_miembros').insert(d));
+enviar('fMiembro', async d => { await ligar('equipo_miembros', d); return {}; });
 $('salir').onclick = async () => { await db.auth.signOut(); location.reload(); };
 cargar();
-setInterval(() => { if (!document.activeElement.matches('input,select') && !$('titulo').value) cargar(); }, 300000);
 </script></body></html>
